@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#123b66"><link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/styles.css"><title>인천공항 여객기 운항 현황</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><link rel="stylesheet" href="/styles.css"><title>인천공항 여객기 운항 현황</title>
 </head>
 <body>
 <header><h1>인천국제공항 여객기 운항 현황</h1><p>도착 · 출발 상세 조회</p></header>
 <main>
 <section id="loginPanel" class="panel"><h2>직원 로그인</h2><input id="accessCode" type="password" placeholder="공용 접속 비밀번호"><button id="loginBtn">로그인</button><p id="loginMsg" class="msg"></p></section>
 <section id="appPanel" class="panel" hidden>
-<div class="tabs menu-tabs"><button id="liveMenu" class="active">실시간 운항현황</button><button id="scheduleMenu">정기운항편 일정</button><button id="airlineMenu">항공사별 스케줄</button></div>
+<div class="tabs menu-tabs"><button id="liveMenu" class="active">실시간 운항현황</button><button id="scheduleMenu">정기운항편 일정</button><button id="airlineMenu">항공사별 스케줄</button><button id="routeMapMenu">세계 노선 지도</button></div>
 <div id="livePanel">
 <div class="toolbar"><label>조회 날짜 <input type="date" id="date"></label><button id="refreshBtn">새로고침</button></div>
 <div class="tabs"><button data-dir="arrival" class="active">도착</button><button data-dir="departure">출발</button></div>
@@ -51,7 +51,28 @@
   <div id="airlineScheduleResults"></div>
  </section>
 </div>
+<div id="routeMapPanel" class="route-map-shell" hidden>
+ <div class="route-map-title"><div><h2>GLOBAL AIR ROUTE CONTROL</h2><p>인천국제공항 중심 세계 항공노선 통합 현황</p></div><button id="routeMapRefresh" type="button">데이터 새로고침</button></div>
+ <div class="route-kpis">
+  <div class="route-kpi"><small>취항 국가</small><strong id="routeCountries">-</strong></div>
+  <div class="route-kpi"><small>취항 도시</small><strong id="routeCities">-</strong></div>
+  <div class="route-kpi"><small>실시간 출발</small><strong id="routeDepartures">-</strong></div>
+  <div class="route-kpi"><small>실시간 도착</small><strong id="routeArrivals">-</strong></div>
+  <div class="route-kpi"><small>운항 항공사</small><strong id="routeAirlines">-</strong></div>
+ </div>
+ <div class="route-controls">
+  <select id="routeAirlineFilter"><option value="">전체 항공사</option></select>
+  <select id="routeDirectionFilter"><option value="all">전체 방향</option><option value="departure">인천 출발</option><option value="arrival">인천 도착</option></select>
+  <select id="routeDataFilter"><option value="all">정기 + 실시간</option><option value="scheduled">정기운항</option><option value="live">실시간 운항</option></select>
+  <span id="routeUpdated" class="route-updated">데이터 준비 중</span>
+ </div>
+ <div class="route-map-grid">
+  <div class="route-map-frame"><div id="worldMap" aria-label="인천공항 세계 항공노선 지도"></div><div class="route-legend"><span><i class="legend-dot departure"></i> 출발</span><span><i class="legend-dot arrival"></i> 도착</span><span><i class="legend-dot delay"></i> 지연</span><span><i class="legend-dot cancel"></i> 결항</span><span class="legend-note">노선 연결선은 운항 경로이며 항공기 실시간 위치가 아닙니다.</span></div></div>
+  <aside class="route-side"><h3>노선 상세 정보</h3><div id="routeDetail" class="route-detail-empty">지도에서 목적지를 선택하면 항공사별 운항 정보를 확인할 수 있습니다.</div><h3>주요 취항지</h3><div id="routeDestinationList" class="route-destination-list"></div></aside>
+ </div>
+ <p id="routeMapStatus" class="route-status">세계 노선 데이터를 불러올 준비가 되었습니다.</p>
+</div>
 </section>
 </main><footer>자료 제공: 공공데이터포털 · 운항 정보는 실제 운항 상황에 따라 변경될 수 있습니다.</footer>
-<script src="/app.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script><script src="/app.js"></script>
 </body></html>

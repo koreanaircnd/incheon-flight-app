@@ -300,3 +300,125 @@ function renderSelectedAirlineSchedule() {
     </div></article>`;
   }).join('') || '<p class="msg">선택한 항공사의 조건에 맞는 정기운항편이 없습니다.</p>';
 }
+
+
+// GLOBAL ROUTE MAP: uses the existing live-flight and PaxFltSched server proxies.
+let routeMapInstance = null;
+let routeMapLayer = null;
+let routeMapData = [];
+let routeMapAirports = {};
+let routeMapLoaded = false;
+let routeMapLoading = false;
+const routeMapIcn = {lat:37.4602, lon:126.4407, city:'Incheon', country:'South Korea'};
+$('routeMapMenu').addEventListener('click', () => {
+  ['liveMenu','scheduleMenu','airlineMenu','routeMapMenu'].forEach(id => $(id).classList.toggle('active', id === 'routeMapMenu'));
+  ['livePanel','schedulePanel','airlinePanel','routeMapPanel'].forEach(id => $(id).hidden = id !== 'routeMapPanel');
+  if (!routeMapLoaded) loadGlobalRouteMap();
+  else if (routeMapInstance) setTimeout(() => routeMapInstance.invalidateSize(), 120);
+});
+$('routeMapRefresh').addEventListener('click', loadGlobalRouteMap);
+['liveMenu','scheduleMenu','airlineMenu'].forEach(id => $(id).addEventListener('click', () => { $('routeMapPanel').hidden = true; }));
+setInterval(() => { if (loggedIn && !$('routeMapPanel').hidden) loadGlobalRouteMap(); }, 600000);
+['routeAirlineFilter','routeDirectionFilter','routeDataFilter'].forEach(id => $(id).addEventListener('change', renderGlobalRouteMap));
+async function loadGlobalRouteMap() {
+  if (!loggedIn || routeMapLoading) return;
+  routeMapLoading = true;
+  $('routeMapStatus').textContent = '정기운항 및 실시간 출발·도착 데이터를 불러오고 있습니다…';
+  try {
+    const airportResponse = await fetch('/airport-catalog.json');
+    routeMapAirports = await airportResponse.json();
+    const date = $('date').value || new Date().toISOString().slice(0,10);
+    const results = await Promise.allSettled([
+      fetch('/api/scheduled-flights?direction=arrival&numOfRows=1000').then(readApi),
+      fetch('/api/scheduled-flights?direction=departure&numOfRows=1000').then(readApi),
+      fetch(`/api/flights?direction=arrival&date=${encodeURIComponent(date)}`).then(readApi),
+      fetch(`/api/flights?direction=departure&date=${encodeURIComponent(date)}`).then(readApi)
+    ]);
+    const unwrap = r => r.status === 'fulfilled' ? r.value : [];
+    const [schedArr,schedDep,liveArr,liveDep] = results.map(unwrap);
+    const apiFailures = results.filter(r => r.status === 'rejected').length;
+    routeMapData = [];
+    const add = (f, direction, source) => {
+      const code = String(f.airportcode || f.airportCode || f.airport_code || '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{3}$/.test(code) || code === 'ICN') return;
+      const flightId = String(f.flightid || f.flightId || f.flightno || '').trim().toUpperCase();
+      const airlineCode = source === 'scheduled' ? airlineCodeFromFlight(f) : (liveAirlineInfo(f).code || 'ETC');
+      const name = String(f.airline || f.airlineName || '항공사 정보 없음');
+      routeMapData.push({code, direction, source, flightId, airlineCode, airlineName:name,
+        airportName:String(f.airport || f.airportName || f.airportname || ''),
+        time:String(f.st || f.scheduleDateTime || f.scheduleDatetime || ''),
+        status:String(f.remark || f.status || f.flightStatus || ''), season:String(f.season || '')});
+    };
+    schedArr.forEach(f => add(f,'arrival','scheduled'));
+    schedDep.forEach(f => add(f,'departure','scheduled'));
+    liveArr.forEach(f => add(f,'arrival','live'));
+    liveDep.forEach(f => add(f,'departure','live'));
+    const airlines = [...new Map(routeMapData.map(x => [x.airlineCode,{code:x.airlineCode,name:x.airlineName}])).values()].sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+    $('routeAirlineFilter').innerHTML = '<option value="">전체 항공사</option>' + airlines.map(a=>`<option value="${esc(a.code)}">${esc(a.name)} (${esc(a.code)})</option>`).join('');
+    $('routeDepartures').textContent = liveDep.length.toLocaleString('ko-KR');
+    $('routeArrivals').textContent = liveArr.length.toLocaleString('ko-KR');
+    $('routeAirlines').textContent = airlines.length.toLocaleString('ko-KR');
+    const mapped = routeMapData.map(x=>routeMapAirports[x.code]).filter(Boolean);
+    $('routeCities').textContent = new Set(mapped.map(x=>x.city)).size.toLocaleString('ko-KR');
+    $('routeCountries').textContent = new Set(mapped.map(x=>x.country)).size.toLocaleString('ko-KR');
+    const missing = [...new Set(routeMapData.filter(x=>!routeMapAirports[x.code]).map(x=>x.code))];
+    $('routeUpdated').textContent = `갱신 ${new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}`;
+    $('routeMapStatus').textContent = `정기운항 ${schedArr.length+schedDep.length}건 · 실시간 ${liveArr.length+liveDep.length}건 · 좌표 등록 ${new Set(mapped.map(x=>x.code)).size}개 공항` + (missing.length ? ` · 좌표 미등록 ${missing.length}개 코드(지도 표시 제외)` : '') + (apiFailures ? ` · API 조회 실패 ${apiFailures}개` : '');
+    routeMapLoaded = true;
+    renderGlobalRouteMap();
+  } catch (e) {
+    $('routeMapStatus').textContent = '세계 노선 지도 데이터 조회 실패: ' + e.message;
+  } finally { routeMapLoading = false; }
+}
+async function readApi(response) {
+  const data = await response.json().catch(()=>({}));
+  if (!response.ok) throw new Error(data.message || `API 오류 ${response.status}`);
+  const body = data?.response?.body || data?.body || {};
+  const raw = body?.items?.item ?? body?.items ?? data?.items?.item ?? data?.items ?? [];
+  return Array.isArray(raw) ? raw : (raw ? [raw] : []);
+}
+function renderGlobalRouteMap() {
+  if (!routeMapLoaded) return;
+  if (typeof L === 'undefined') { $('routeMapStatus').textContent = '지도 라이브러리를 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.'; return; }
+  if (!routeMapInstance) {
+    routeMapInstance = L.map('worldMap',{worldCopyJump:true,scrollWheelZoom:true,minZoom:2,maxZoom:8}).setView([24,118],2.35);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'© OpenStreetMap © CARTO',subdomains:'abcd',maxZoom:19}).addTo(routeMapInstance);
+    routeMapLayer = L.layerGroup().addTo(routeMapInstance);
+  }
+  routeMapLayer.clearLayers();
+  const airline = $('routeAirlineFilter').value;
+  const direction = $('routeDirectionFilter').value;
+  const source = $('routeDataFilter').value;
+  const filtered = routeMapData.filter(x=>(!airline||x.airlineCode===airline)&&(direction==='all'||x.direction===direction)&&(source==='all'||x.source===source));
+  const groups = new Map();
+  filtered.forEach(x=>{
+    const key = `${x.code}|${x.direction}`;
+    if(!groups.has(key)) groups.set(key,{code:x.code,direction:x.direction,scheduled:0,live:0,airlines:new Map(),flights:[],status:''});
+    const g=groups.get(key); g[x.source]++; g.airlines.set(x.airlineCode,(g.airlines.get(x.airlineCode)||0)+1);
+    if(x.flightId && g.flights.length<12) g.flights.push(x.flightId);
+    if(/결항|취소|cancel/i.test(x.status)) g.status='cancel'; else if(/지연|delay/i.test(x.status)&&g.status!=='cancel') g.status='delay';
+  });
+  const destinations=[];
+  groups.forEach(g=>{
+    const a=routeMapAirports[g.code]; if(!a) return;
+    destinations.push({...g,airport:a,total:g.scheduled+g.live});
+    const color=g.status==='cancel'?'#ff5268':g.status==='delay'?'#ffad42':g.direction==='arrival'?'#20d6b0':'#38a8ff';
+    const origin=g.direction==='arrival'?[a.lat,a.lon]:[routeMapIcn.lat,routeMapIcn.lon];
+    const dest=g.direction==='arrival'?[routeMapIcn.lat,routeMapIcn.lon]:[a.lat,a.lon];
+    L.polyline([origin,dest],{color,weight:Math.min(6,1.3+Math.log2(g.total+1)),opacity:.78,dashArray:g.live?'':'5 6'}).addTo(routeMapLayer);
+    const marker=L.circleMarker([a.lat,a.lon],{radius:Math.min(10,4+Math.log2(g.total+1)),color,weight:1.5,fillColor:color,fillOpacity:.85}).addTo(routeMapLayer);
+    marker.bindPopup(`<b>${esc(a.city)} (${g.code})</b><br>${esc(a.country)}<br>${g.direction==='arrival'?'인천 도착':'인천 출발'}<br>정기 ${g.scheduled}편 · 실시간 ${g.live}편<br>항공사 ${g.airlines.size}개`);
+    marker.on('click',()=>showRouteDetail(g,a));
+  });
+  const sorted=[...destinations].sort((a,b)=>b.total-a.total);
+  $('routeDestinationList').innerHTML=sorted.slice(0,12).map(g=>`<button class="route-destination" data-route-code="${g.code}" data-route-dir="${g.direction}"><span>${esc(g.airport.city)} (${g.code})<br><small>${g.direction==='arrival'?'도착':'출발'} · ${g.airport.country}</small></span><b>${g.total}</b></button>`).join('') || '<div class="route-detail-empty">선택 조건에 해당하는 노선이 없습니다.</div>';
+  $('routeDestinationList').querySelectorAll('[data-route-code]').forEach(b=>b.addEventListener('click',()=>{
+    const g=sorted.find(x=>x.code===b.dataset.routeCode&&x.direction===b.dataset.routeDir); if(g){showRouteDetail(g,g.airport); routeMapInstance.setView([g.airport.lat,g.airport.lon],4);}
+  }));
+  if(!destinations.length) $('routeDetail').innerHTML='<div class="route-detail-empty">표시할 노선이 없습니다. 데이터 필터 또는 공항 좌표 등록 여부를 확인해 주세요.</div>';
+  setTimeout(()=>routeMapInstance.invalidateSize(),100);
+}
+function showRouteDetail(g,a) {
+  const airlineLines=[...g.airlines.entries()].map(([code,count])=>`${esc(code)} ${count}건`).join(' · ');
+  $('routeDetail').innerHTML=`<div class="route-detail-card"><strong>${esc(a.city)} (${g.code})</strong><br>${esc(a.country)}<hr style="border:0;border-top:1px solid #29465f"><b>${g.direction==='arrival'?'인천 도착 노선':'인천 출발 노선'}</b><br>정기운항: ${g.scheduled}건<br>실시간 운항: ${g.live}건<br>집계 항공사: ${g.airlines.size}개<br><small>${airlineLines||'항공사 정보 없음'}</small><br><br><b>확인된 편명</b><br>${g.flights.map(esc).join(' · ')||'-'}</div>`;
+}
