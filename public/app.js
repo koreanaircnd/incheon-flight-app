@@ -382,8 +382,7 @@ function renderGlobalRouteMap() {
   if (typeof L === 'undefined') { $('routeMapStatus').textContent = '지도 라이브러리를 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.'; return; }
   if (!routeMapInstance) {
     routeMapInstance = L.map('worldMap',{worldCopyJump:true,scrollWheelZoom:true,minZoom:2,maxZoom:8}).setView([24,118],2.35);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',maxZoom:19}).addTo(routeMapInstance);
-    routeMapLayer = L.layerGroup().addTo(routeMapInstance);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19}).addTo(routeMapInstance);
   }
   routeMapLayer.clearLayers();
   const airline = $('routeAirlineFilter').value;
